@@ -1,0 +1,6 @@
+{
+  "name": "Quiz Master – AMC Engineering College",
+  "description": "Online quiz and assessment platform for AMC Engineering College featuring timed MCQ exams, instant grading, leaderboards, student history, and teacher quiz management.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

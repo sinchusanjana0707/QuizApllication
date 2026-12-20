@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowLeft } from 'lucide-react';
 import {
@@ -10,12 +10,38 @@ import {
 import { auth, firebaseLogOut } from './lib/firebase';
 import type { PublicOverview, QuizSummary, User, UserRole } from './types';
 import { ArchiveHero } from './components/ArchiveHero';
-import { AuthView } from './components/AuthView';
-import { LeaderboardView } from './components/LeaderboardView';
-import { QuizRunner } from './components/QuizRunner';
-import { StudentDashboard } from './components/StudentDashboard';
-import { TeacherDashboard } from './components/TeacherDashboard';
 import { ToastStack, type ToastMessage } from './components/Toast';
+
+const AuthView = lazy(() =>
+  import('./components/AuthView').then((m) => ({ default: m.AuthView })),
+);
+const LeaderboardView = lazy(() =>
+  import('./components/LeaderboardView').then((m) => ({ default: m.LeaderboardView })),
+);
+const QuizRunner = lazy(() =>
+  import('./components/QuizRunner').then((m) => ({ default: m.QuizRunner })),
+);
+const StudentDashboard = lazy(() =>
+  import('./components/StudentDashboard').then((m) => ({ default: m.StudentDashboard })),
+);
+const TeacherDashboard = lazy(() =>
+  import('./components/TeacherDashboard').then((m) => ({ default: m.TeacherDashboard })),
+);
+
+function ViewFallback() {
+  return (
+    <div
+      className="min-h-screen paper-canvas flex items-center justify-center"
+      role="status"
+      aria-live="polite"
+    >
+      <div className="lv-grain" aria-hidden="true" />
+      <p className="lv-lbl relative z-10" style={{ color: 'var(--cobalt)' }}>
+        Loading…
+      </p>
+    </div>
+  );
+}
 
 type AppView = 'landing' | 'auth' | 'student' | 'teacher' | 'quiz' | 'leaderboard';
 
@@ -159,99 +185,101 @@ export default function App() {
         />
       )}
 
-      {view === 'auth' && (
-        <AuthView
-          initialRole={authInitialRole}
-          onSuccess={handleAuthSuccess}
-          onBack={() => {
-            setPendingQuizId(null);
-            setView('landing');
-          }}
-          onNotify={notify}
-        />
-      )}
+      <Suspense fallback={<ViewFallback />}>
+        {view === 'auth' && (
+          <AuthView
+            initialRole={authInitialRole}
+            onSuccess={handleAuthSuccess}
+            onBack={() => {
+              setPendingQuizId(null);
+              setView('landing');
+            }}
+            onNotify={notify}
+          />
+        )}
 
-      {view === 'leaderboard' && (
-        <div className="min-h-screen paper-canvas">
-          <div className="lv-grain" aria-hidden="true" />
-          <header
-            className="sticky top-0 z-30 border-b"
-            style={{ background: 'var(--paper)', borderColor: 'var(--rule-soft)' }}
-          >
-            <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() =>
-                  setView(
-                    currentUser
-                      ? currentUser.role === 'teacher'
-                        ? 'teacher'
-                        : 'student'
-                      : 'landing',
-                  )
-                }
-                className="inline-flex items-center gap-2 lv-lbl cursor-pointer"
-                style={{ color: 'var(--cobalt)' }}
-              >
-                <ArrowLeft className="w-4 h-4" />
-                Back
-              </button>
-              <span className="lv-lbl" style={{ color: 'var(--cobalt)' }}>
-                QUIZ MASTER · LEADERBOARD
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  const first = quizzes[0];
-                  if (first) handleStartQuizFromHero(first.id);
-                  else handleOpenAuth('student');
-                }}
-                className="px-4 py-2 lv-lbl paper-btn-cobalt cursor-pointer"
-              >
-                Start Quiz
-              </button>
-            </div>
-          </header>
-          <main className="max-w-6xl mx-auto px-6 py-10 relative z-10">
-            <LeaderboardView
-              subjects={overview?.subjects ?? []}
-              currentUserId={currentUser?.id}
-            />
-          </main>
-        </div>
-      )}
+        {view === 'leaderboard' && (
+          <div className="min-h-screen paper-canvas">
+            <div className="lv-grain" aria-hidden="true" />
+            <header
+              className="sticky top-0 z-30 border-b"
+              style={{ background: 'var(--paper)', borderColor: 'var(--rule-soft)' }}
+            >
+              <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setView(
+                      currentUser
+                        ? currentUser.role === 'teacher'
+                          ? 'teacher'
+                          : 'student'
+                        : 'landing',
+                    )
+                  }
+                  className="inline-flex items-center gap-2 lv-lbl cursor-pointer"
+                  style={{ color: 'var(--cobalt)' }}
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  Back
+                </button>
+                <span className="lv-lbl" style={{ color: 'var(--cobalt)' }}>
+                  QUIZ MASTER · LEADERBOARD
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const first = quizzes[0];
+                    if (first) handleStartQuizFromHero(first.id);
+                    else handleOpenAuth('student');
+                  }}
+                  className="px-4 py-2 lv-lbl paper-btn-cobalt cursor-pointer"
+                >
+                  Start Quiz
+                </button>
+              </div>
+            </header>
+            <main className="max-w-6xl mx-auto px-6 py-10 relative z-10">
+              <LeaderboardView
+                subjects={overview?.subjects ?? []}
+                currentUserId={currentUser?.id}
+              />
+            </main>
+          </div>
+        )}
 
-      {view === 'student' && currentUser && (
-        <StudentDashboard
-          user={currentUser}
-          refreshToken={refreshToken}
-          onStartQuiz={handleLaunchQuiz}
-          onLogout={() => void handleLogout()}
-          onHome={() => setView('landing')}
-        />
-      )}
+        {view === 'student' && currentUser && (
+          <StudentDashboard
+            user={currentUser}
+            refreshToken={refreshToken}
+            onStartQuiz={handleLaunchQuiz}
+            onLogout={() => void handleLogout()}
+            onHome={() => setView('landing')}
+          />
+        )}
 
-      {view === 'teacher' && currentUser && currentUser.role === 'teacher' && (
-        <TeacherDashboard
-          user={currentUser}
-          onLogout={() => void handleLogout()}
-          onHome={() => setView('landing')}
-          onNotify={notify}
-        />
-      )}
+        {view === 'teacher' && currentUser && currentUser.role === 'teacher' && (
+          <TeacherDashboard
+            user={currentUser}
+            onLogout={() => void handleLogout()}
+            onHome={() => setView('landing')}
+            onNotify={notify}
+          />
+        )}
 
-      {view === 'quiz' && activeQuizId !== null && currentUser && (
-        <QuizRunner
-          quizId={activeQuizId}
-          onExit={() => {
-            setActiveQuizId(null);
-            setView(currentUser.role === 'teacher' ? 'teacher' : 'student');
-            setRefreshToken((r) => r + 1);
-          }}
-          onCompleted={() => setRefreshToken((r) => r + 1)}
-          onNotify={notify}
-        />
-      )}
+        {view === 'quiz' && activeQuizId !== null && currentUser && (
+          <QuizRunner
+            quizId={activeQuizId}
+            onExit={() => {
+              setActiveQuizId(null);
+              setView(currentUser.role === 'teacher' ? 'teacher' : 'student');
+              setRefreshToken((r) => r + 1);
+            }}
+            onCompleted={() => setRefreshToken((r) => r + 1)}
+            onNotify={notify}
+          />
+        )}
+      </Suspense>
 
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </>

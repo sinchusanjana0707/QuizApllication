@@ -59,6 +59,16 @@ async function syncQuizTotalMarks(quizId: number): Promise<number> {
 // Helper to safely extract user-friendly error message
 function sendServerError(res: express.Response, logLabel: string, error: unknown): void {
   console.error(logLabel, error);
+  const causeCode =
+    (error as { code?: string; cause?: { code?: string } })?.code ||
+    (error as { cause?: { code?: string } })?.cause?.code;
+  if (causeCode === 'ECONNREFUSED' || causeCode === 'ENOTFOUND') {
+    res.status(503).json({
+      error:
+        'Database connection failed. Set DATABASE_URL (for Render Postgres) or SQL_HOST/SQL_USER/SQL_PASSWORD/SQL_DB_NAME in your server environment variables.',
+    });
+    return;
+  }
   res.status(500).json({ error: 'Unable to complete this request right now. Please try again.' });
 }
 

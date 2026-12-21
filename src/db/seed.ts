@@ -353,9 +353,126 @@ export async function ensureSeeded(): Promise<void> {
   return seedPromise;
 }
 
+async function ensureTablesExist(): Promise<void> {
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "users" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "uid" text NOT NULL UNIQUE,
+      "email" text NOT NULL UNIQUE,
+      "full_name" text NOT NULL,
+      "password_hash" text,
+      "role" text DEFAULT 'student' NOT NULL,
+      "usn" text,
+      "department" text DEFAULT 'Computer Science & Engineering' NOT NULL,
+      "semester" integer,
+      "is_sample" boolean DEFAULT false NOT NULL,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "user_sessions" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE cascade,
+      "token_hash" text NOT NULL UNIQUE,
+      "expires_at" timestamp NOT NULL,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "subjects" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "name" text NOT NULL UNIQUE,
+      "code" text NOT NULL UNIQUE,
+      "description" text NOT NULL,
+      "accent" text DEFAULT 'blue' NOT NULL,
+      "created_by" integer REFERENCES "users"("id") ON DELETE set null,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "quizzes" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "subject_id" integer NOT NULL REFERENCES "subjects"("id") ON DELETE cascade,
+      "title" text NOT NULL,
+      "description" text NOT NULL,
+      "difficulty" text DEFAULT 'Intermediate' NOT NULL,
+      "duration_minutes" integer DEFAULT 10 NOT NULL,
+      "total_marks" integer DEFAULT 10 NOT NULL,
+      "pass_percentage" integer DEFAULT 40 NOT NULL,
+      "is_published" boolean DEFAULT true NOT NULL,
+      "created_by" integer REFERENCES "users"("id") ON DELETE set null,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "questions" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "quiz_id" integer NOT NULL REFERENCES "quizzes"("id") ON DELETE cascade,
+      "prompt" text NOT NULL,
+      "marks" integer DEFAULT 2 NOT NULL,
+      "explanation" text,
+      "order_index" integer DEFAULT 0 NOT NULL,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "options" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "question_id" integer NOT NULL REFERENCES "questions"("id") ON DELETE cascade,
+      "label" text NOT NULL,
+      "text" text NOT NULL,
+      "is_correct" boolean DEFAULT false NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "results" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE cascade,
+      "quiz_id" integer NOT NULL REFERENCES "quizzes"("id") ON DELETE cascade,
+      "score" integer NOT NULL,
+      "total_marks" integer NOT NULL,
+      "percentage" double precision NOT NULL,
+      "correct_count" integer NOT NULL,
+      "wrong_count" integer NOT NULL,
+      "unanswered_count" integer NOT NULL,
+      "time_taken_seconds" integer NOT NULL,
+      "auto_submitted" boolean DEFAULT false NOT NULL,
+      "passed" boolean DEFAULT false NOT NULL,
+      "submitted_at" timestamp DEFAULT now() NOT NULL
+    );
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS "quiz_history" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "result_id" integer NOT NULL REFERENCES "results"("id") ON DELETE cascade,
+      "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE cascade,
+      "quiz_id" integer NOT NULL REFERENCES "quizzes"("id") ON DELETE cascade,
+      "question_id" integer NOT NULL REFERENCES "questions"("id") ON DELETE cascade,
+      "selected_option_id" integer REFERENCES "options"("id") ON DELETE set null,
+      "correct_option_id" integer REFERENCES "options"("id") ON DELETE set null,
+      "is_correct" boolean DEFAULT false NOT NULL,
+      "marks_awarded" integer DEFAULT 0 NOT NULL
+    );
+  `);
+}
+
 async function runSeed(): Promise<void> {
-  const existingSubjects = await db.select({ count: sql<number>`count(*)::int` }).from(subjects);
-  if ((existingSubjects[0]?.count ?? 0) > 0) {
+  let subjectCount = 0;
+  try {
+    const existingSubjects = await db.select({ count: sql<number>`count(*)::int` }).from(subjects);
+    subjectCount = existingSubjects[0]?.count ?? 0;
+  } catch (error: unknown) {
+    const pgCode =
+      (error as { code?: string; cause?: { code?: string } })?.code ||
+      (error as { cause?: { code?: string } })?.cause?.code;
+    if (pgCode === '42P01') {
+      await ensureTablesExist();
+      subjectCount = 0;
+    } else {
+      throw error;
+    }
+  }
+  if (subjectCount > 0) {
     return;
   }
 

@@ -20,6 +20,7 @@ export function AuthView({
   const [role, setRole] = useState<UserRole>(initialRole);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [setupStatus, setSetupStatus] = useState<{ hasTeacher: boolean; inviteRequired: boolean } | null>(null);
+  const [setupError, setSetupError] = useState<string | null>(null);
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -36,8 +37,18 @@ export function AuthView({
 
   useEffect(() => {
     apiRequest<{ hasTeacher: boolean; inviteRequired: boolean }>('/api/auth/setup-status', {}, null)
-      .then((res) => setSetupStatus(res))
-      .catch(() => setSetupStatus(null));
+      .then((res) => {
+        setSetupStatus(res);
+        setSetupError(null);
+      })
+      .catch((err) => {
+        setSetupStatus(null);
+        setSetupError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to reach the authentication server right now.',
+        );
+      });
   }, []);
 
   const canRegisterTeacher =
@@ -144,12 +155,20 @@ export function AuthView({
       onNotify('success', `Signed in as ${res.user.fullName}.`);
       onSuccess(res.user, true);
     } catch (err) {
-      const message =
-        err instanceof Error && err.message.includes('popup-closed')
-          ? 'Sign-in window was closed before completing.'
-          : err instanceof Error
-            ? err.message
-            : 'Google sign-in could not be completed.';
+      const raw = err instanceof Error ? err.message : '';
+      let message = 'Google sign-in could not be completed.';
+      if (raw.includes('popup-closed')) {
+        message = 'Sign-in window was closed before completing.';
+      } else if (raw.includes('popup-blocked')) {
+        message = 'Your browser blocked the Google sign-in popup. Please allow popups and try again.';
+      } else if (raw.includes('unauthorized-domain')) {
+        message =
+          'This domain is not authorized for Google Sign-In yet. Use email & password or add this domain in Firebase Auth settings.';
+      } else if (raw.includes('operation-not-allowed')) {
+        message = 'Google Sign-In is disabled in Firebase Authentication settings. Use email & password instead.';
+      } else if (raw) {
+        message = raw;
+      }
       setError(message);
     } finally {
       setGoogleLoading(false);
@@ -275,9 +294,84 @@ export function AuthView({
               </p>
             </div>
 
+            {setupError && (
+              <div className="mt-5 px-4 py-3 rounded-lg bg-amber-50 border border-amber-200 text-sm text-amber-800">
+                {setupError}
+              </div>
+            )}
+
+            {role === 'teacher' && setupStatus && !setupStatus.hasTeacher && mode === 'login' && (
+              <div className="mt-5 px-4 py-3 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-800">
+                No faculty account exists yet. Switch to{' '}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError(null);
+                  }}
+                  className="font-semibold underline cursor-pointer"
+                >
+                  Register
+                </button>{' '}
+                to create the first faculty account
+                {setupStatus.inviteRequired ? ' using your configured Faculty Invite Code.' : '.'}
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center gap-6 border-b border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError(null);
+                }}
+                className={`pb-2.5 text-xs font-semibold uppercase tracking-widest border-b-2 transition-colors cursor-pointer ${
+                  mode === 'login'
+                    ? 'border-[#1F3FB0] text-[#1F3FB0]'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                Sign In
+              </button>
+              {(role === 'student' || canRegisterTeacher) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('register');
+                    setError(null);
+                  }}
+                  className={`pb-2.5 text-xs font-semibold uppercase tracking-widest border-b-2 transition-colors cursor-pointer ${
+                    mode === 'register'
+                      ? 'border-[#1F3FB0] text-[#1F3FB0]'
+                      : 'border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  Register
+                </button>
+              )}
+            </div>
+
             {error && (
               <div className="mt-5 px-4 py-3 rounded-lg bg-rose-50 border border-rose-200 text-sm text-rose-700">
                 {error}
+              </div>
+            )}
+
+            {role === 'teacher' && setupStatus?.inviteRequired && mode === 'login' && (
+              <div className="mt-5">
+                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  Faculty Invite Code{' '}
+                  <span className="font-normal text-slate-500">
+                    (only needed for first-time Google sign-in as faculty)
+                  </span>
+                </label>
+                <input
+                  type="password"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  placeholder="Leave blank if you already have a faculty account"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500"
+                />
               </div>
             )}
 

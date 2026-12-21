@@ -55,11 +55,19 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    const errMsg =
+    const serverError =
       data && typeof data === 'object' && 'error' in data && typeof (data as { error: unknown }).error === 'string'
         ? (data as { error: string }).error
-        : `Request failed (${response.status})`;
-    throw new Error(errMsg);
+        : null;
+    if (serverError) {
+      throw new Error(serverError);
+    }
+    if (response.status === 404 && path.startsWith('/api/')) {
+      throw new Error(
+        'Backend API route not found (404). Make sure the app is running the full Node/Express server (`npm start`), not a static frontend-only deploy.',
+      );
+    }
+    throw new Error(`Request failed (${response.status})`);
   }
 
   return data as T;

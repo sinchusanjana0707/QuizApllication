@@ -202,7 +202,14 @@ app.post('/api/auth/register', async (req, res) => {
 
     const token = await createDbSession(created.id);
     res.status(201).json({ token, user: toSafeUser(created) });
-  } catch (error) {
+  } catch (error: unknown) {
+    const pgCode =
+      (error as { code?: string; cause?: { code?: string } })?.code ||
+      (error as { cause?: { code?: string } })?.cause?.code;
+    if (pgCode === '23505') {
+      res.status(409).json({ error: 'An account with this email already exists.' });
+      return;
+    }
     sendServerError(res, 'Registration failed:', error);
   }
 });
